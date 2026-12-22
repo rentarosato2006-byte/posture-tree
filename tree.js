@@ -11,6 +11,11 @@ class PostureTree {
         this.state = 'paused';         // 'growing' | 'withering' | 'paused'
         this.postureScore = 0;         // 0 - 100
         
+        // トータルスコア集計
+        this.totalScoreExp = 0;        // 累積獲得スコアEXP (pt)
+        this.totalGoodSeconds = 0;     // 美姿勢だった総秒数
+        this.totalTrackedSeconds = 0;  // 人が着席していた総秒数
+        
         // しぼみ（しおれ）パラメータ: 0.0 (元気いっぱい) 〜 1.0 (しぼんだ状態)
         this.witherFactor = 0.0;
         
@@ -52,7 +57,6 @@ class PostureTree {
                 swayFactor: (depth / maxDepth) * 0.08
             });
 
-            // 葉や花の位置候補
             if (depth >= 3) {
                 for (let i = 0; i < 2; i++) {
                     const t = 0.5 + Math.random() * 0.5;
@@ -102,9 +106,15 @@ class PostureTree {
     // 進行処理
     addProgress(deltaSeconds) {
         if (this.state === 'growing') {
-            // 成長中: ポイント加算 & しぼみ回復
+            // 美姿勢: 成長中
             this.growthPoints += deltaSeconds;
-            this.witherFactor = Math.max(0, this.witherFactor - deltaSeconds * 0.4);
+            this.totalGoodSeconds += deltaSeconds;
+            this.totalTrackedSeconds += deltaSeconds;
+
+            // トータルスコアEXPの蓄積 (スコアに応じた毎秒加算)
+            this.totalScoreExp += (this.postureScore * 0.25) * deltaSeconds;
+
+            this.witherFactor = Math.max(0, this.witherFactor - deltaSeconds * 0.45);
             this.updateLevel();
 
             // キラキラ光の粒子
@@ -122,13 +132,12 @@ class PostureTree {
                 });
             }
         } else if (this.state === 'withering') {
-            // 姿勢が悪い: しぼみ度が上昇 & 成長ポイントが少しずつ減少（しぼむ）
+            // 人がいるが姿勢が悪い: しぼむ
+            this.totalTrackedSeconds += deltaSeconds;
             this.witherFactor = Math.min(1.0, this.witherFactor + deltaSeconds * 0.25);
-            // 成長ポイントをゆっくり減少（姿勢改善すればすぐ元に戻せる適度な速度: 毎秒 -0.5）
             this.growthPoints = Math.max(0, this.growthPoints - deltaSeconds * 0.5);
             this.updateLevel();
 
-            // しょんぼり水滴（涙・しずく）エフェクト
             if (Math.random() < 0.15) {
                 this.droplets.push({
                     x: this.canvas.width / 2 + (Math.random() - 0.5) * 140,
@@ -139,7 +148,7 @@ class PostureTree {
                 });
             }
         } else if (this.state === 'paused') {
-            // 人がいない（離席時）: ポイントも減らず、しぼみも進行せず、そのまま一時中断
+            // 離席中: 時間やポイントの増減なし
         }
     }
 
@@ -165,11 +174,19 @@ class PostureTree {
         const prevPoints = currentIdx > 0 ? this.levelThresholds[currentIdx - 1].maxPoints : 0;
         const nextPoints = this.levelThresholds[currentIdx].maxPoints;
         const progress = Math.min(1, Math.max(0, (this.growthPoints - prevPoints) / (nextPoints - prevPoints)));
+        
+        // 美姿勢キープ率 (%)
+        const keepRate = this.totalTrackedSeconds > 0
+            ? Math.round((this.totalGoodSeconds / this.totalTrackedSeconds) * 100)
+            : 100;
+
         return {
             level: this.level,
             name: this.levelThresholds[currentIdx].name,
             progress: progress,
-            totalSeconds: Math.floor(this.growthPoints)
+            totalSeconds: Math.floor(this.growthPoints),
+            totalExp: Math.floor(this.totalScoreExp),
+            keepRate: keepRate
         };
     }
 
@@ -179,20 +196,17 @@ class PostureTree {
         const ctx = this.ctx;
         this.windTime += (this.state === 'growing' ? 0.03 : 0.015);
 
-        // 背景グラデーション (状態に応じて変化)
+        // 背景
         const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
         if (this.state === 'growing') {
-            // 爽やかな青空と日光
             bgGrad.addColorStop(0, '#dbeafe');
             bgGrad.addColorStop(0.6, '#eff6ff');
             bgGrad.addColorStop(1, '#e0f2fe');
         } else if (this.state === 'withering') {
-            // 姿勢が悪い: 曇り空・しぼんだトーン
             bgGrad.addColorStop(0, '#e2e8f0');
             bgGrad.addColorStop(0.6, '#cbd5e1');
             bgGrad.addColorStop(1, '#94a3b8');
         } else {
-            // 離席中 (paused): 静かで穏やかな夕暮れ・休憩トーン
             bgGrad.addColorStop(0, '#fef3c7');
             bgGrad.addColorStop(0.6, '#fef9c3');
             bgGrad.addColorStop(1, '#fde68a');
@@ -200,7 +214,7 @@ class PostureTree {
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, w, h);
 
-        // 温かな太陽光・オーラ (成長時のみ)
+        // 太陽光
         if (this.state === 'growing') {
             const sunGrad = ctx.createRadialGradient(w / 2, 90, 10, w / 2, 90, 220);
             sunGrad.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
@@ -210,7 +224,7 @@ class PostureTree {
             ctx.fillRect(0, 0, w, h);
         }
 
-        // 大地・芝生 (しぼみ度に応じて緑から少しくすむ)
+        // 大地
         const groundGrad = ctx.createLinearGradient(0, h - 50, 0, h);
         if (this.state === 'growing') {
             groundGrad.addColorStop(0, '#86efac');
@@ -227,7 +241,6 @@ class PostureTree {
         ctx.ellipse(w / 2, h - 10, w * 0.55, 45, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 木の描画スケール
         const progressInfo = this.getCurrentProgress();
         const overallGrowth = Math.min(1.0, (this.level - 1) / 4 + (progressInfo.progress * 0.25));
         
@@ -236,9 +249,8 @@ class PostureTree {
         const baseY = h - 35;
         ctx.translate(baseX, baseY);
 
-        // ★ しぼみ（萎縮）の変形適用:
-        // 姿勢が悪いと、縦方向にキュッと縮み、左右にも少し垂れ下がる
-        const shrinkY = 1.0 - (this.witherFactor * 0.35); // 最大35%下に縮む
+        // しぼみの変形
+        const shrinkY = 1.0 - (this.witherFactor * 0.35);
         const shrinkX = 1.0 - (this.witherFactor * 0.20);
         ctx.scale(shrinkX, shrinkY);
 
@@ -249,24 +261,21 @@ class PostureTree {
         }
         ctx.restore();
 
-        // パーティクル＆水滴エフェクト
         this.updateAndDrawParticles(ctx);
         this.updateAndDrawDroplets(ctx);
 
-        // 状態HUD・オーバーレイ情報
+        // オーバーレイHUD (トータルスコア情報を含む)
         this.drawOverlayInfo(ctx, w, h, progressInfo);
     }
 
     drawSprout(ctx, growth) {
         const t = this.windTime;
-        // しぼんでいる時は首をうなだれる（下を向く）
         const droopAngle = this.witherFactor * 0.5;
         const sway = Math.sin(t * 1.5) * 0.05 + droopAngle;
         const h = 25 + growth * 40;
 
         ctx.rotate(sway);
 
-        // 茎
         ctx.strokeStyle = this.state === 'withering' ? '#71717a' : '#65a30d';
         ctx.lineWidth = 4;
         ctx.lineCap = 'round';
@@ -275,11 +284,9 @@ class PostureTree {
         ctx.quadraticCurveTo(5, -h * 0.5, 0, -h);
         ctx.stroke();
 
-        // 葉のサイズと垂れ下がり
         const leafSize = 12 + growth * 10;
-        const leafDroop = this.witherFactor * 0.6; // 葉が下に垂れる
+        const leafDroop = this.witherFactor * 0.6;
 
-        // 左の葉
         ctx.fillStyle = this.state === 'withering' ? '#a1a1aa' : '#84cc16';
         ctx.save();
         ctx.translate(0, -h);
@@ -289,7 +296,6 @@ class PostureTree {
         ctx.fill();
         ctx.restore();
 
-        // 右の葉
         ctx.fillStyle = this.state === 'withering' ? '#71717a' : '#a3e635';
         ctx.save();
         ctx.translate(0, -h);
@@ -304,11 +310,9 @@ class PostureTree {
         const treeScale = 0.45 + overallGrowth * 0.55;
         const maxDepthAllowed = Math.min(5, Math.floor(1 + overallGrowth * 4.5));
         
-        // 幹と枝
         for (const b of this.branches) {
             if (b.depth > maxDepthAllowed) continue;
             
-            // しぼみによる枝の垂れ下がり
             const droop = this.witherFactor * (b.depth * 0.06);
             const sway = Math.sin(this.windTime + b.depth) * b.swayFactor;
             
@@ -329,20 +333,18 @@ class PostureTree {
             ctx.restore();
         }
 
-        // 葉の描画
         if (this.level >= 2) {
             for (const leaf of this.leaves) {
                 if (leaf.unlockedAtLevel > this.level) continue;
-                const droop = this.witherFactor * 15; // 葉が下向きに落ち込む
+                const droop = this.witherFactor * 15;
                 const lx = (leaf.x - this.canvas.width / 2) * treeScale;
                 const ly = (leaf.y - (this.canvas.height - 35)) * treeScale + droop;
                 const size = leaf.size * treeScale * (1 - this.witherFactor * 0.25);
 
                 ctx.save();
                 ctx.translate(lx, ly);
-                ctx.rotate(leaf.angle + (this.witherFactor * 0.7)); // 葉が下を向く
+                ctx.rotate(leaf.angle + (this.witherFactor * 0.7));
                 
-                // 色もしぼみ度に応じてくすむ
                 if (this.state === 'withering') {
                     ctx.fillStyle = `hsl(${leaf.hue - 40}, 25%, 40%)`;
                 } else {
@@ -356,7 +358,6 @@ class PostureTree {
             }
         }
 
-        // 花の描画 (Level 4以上)
         if (this.level >= 4) {
             for (const flower of this.flowers) {
                 const droop = this.witherFactor * 18;
@@ -381,7 +382,6 @@ class PostureTree {
             }
         }
 
-        // 果実 (Level 5)
         if (this.level >= 5) {
             for (const fruit of this.fruits) {
                 const droop = this.witherFactor * 22;
@@ -430,7 +430,6 @@ class PostureTree {
         }
     }
 
-    // しぼみ時の水滴（涙）アニメーション
     updateAndDrawDroplets(ctx) {
         for (let i = this.droplets.length - 1; i >= 0; i--) {
             const d = this.droplets[i];
@@ -455,34 +454,42 @@ class PostureTree {
     drawOverlayInfo(ctx, w, h, progressInfo) {
         ctx.save();
 
-        // 上部ステータスバナー
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-        this.roundRect(ctx, 12, 12, w - 24, 38, 10);
+        // 上部ステータスバナー (少し広げてトータルスコアEXPも併記)
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+        this.roundRect(ctx, 12, 10, w - 24, 42, 10);
         ctx.fill();
 
-        // 姿勢状態アイコン & テキスト
-        ctx.font = 'bold 13.5px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+        // 状態アイコン & テキスト
+        ctx.font = 'bold 13px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
         if (this.state === 'growing') {
             ctx.fillStyle = '#4ade80';
-            ctx.fillText('✨ 姿勢良好！すくすく成長中', 22, 36);
+            ctx.fillText('✨ 姿勢良好！成長中', 22, 28);
         } else if (this.state === 'withering') {
             ctx.fillStyle = '#fb7185';
-            ctx.fillText('💧 姿勢が崩れ木がしぼみ中… 背筋をピン！', 22, 36);
+            ctx.fillText('💧 姿勢が崩れ木がしぼみ中… 背筋をピン！', 22, 28);
         } else {
-            // paused (離席中)
             ctx.fillStyle = '#fde047';
-            ctx.fillText('☕ 離席中 (一時中断) 席に戻ると再開します', 22, 36);
+            ctx.fillText('☕ 離席中 (一時中断) 席に戻ると再開します', 22, 28);
         }
 
-        // スコア表示
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '13px "Segoe UI", sans-serif';
-        ctx.textAlign = 'right';
+        // サブテキスト（現在のスコア）
+        ctx.font = '11px sans-serif';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         if (this.state === 'paused') {
-            ctx.fillText('待機中', w - 24, 36);
+            ctx.fillText('席に戻ると自動で継続計測します', 22, 44);
         } else {
-            ctx.fillText(`美姿勢: ${Math.round(this.postureScore)}%`, w - 24, 36);
+            ctx.fillText(`リアルタイム姿勢: ${Math.round(this.postureScore)}点`, 22, 44);
         }
+
+        // 右上：トータルスコア (EXP) と キープ率
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 13px "Outfit", sans-serif';
+        ctx.fillText(`🏆 トータル: ${progressInfo.totalExp.toLocaleString()} pt`, w - 24, 28);
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(`美姿勢率: ${progressInfo.keepRate}%`, w - 24, 44);
 
         // 下部プログレスバー
         const barY = h - 22;
@@ -490,7 +497,6 @@ class PostureTree {
         this.roundRect(ctx, 16, barY, w - 32, 8, 4);
         ctx.fill();
 
-        // 成長バーの進捗
         const fillW = (w - 32) * progressInfo.progress;
         if (this.state === 'growing') {
             ctx.fillStyle = '#22c55e';
@@ -502,13 +508,11 @@ class PostureTree {
         this.roundRect(ctx, 16, barY, fillW, 8, 4);
         ctx.fill();
 
-        // レベル名
         ctx.textAlign = 'left';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.font = 'bold 11px sans-serif';
         ctx.fillText(`Lv.${progressInfo.level} ${progressInfo.name}`, 18, barY - 5);
 
-        // 姿勢維持時間
         const mins = Math.floor(progressInfo.totalSeconds / 60);
         const secs = progressInfo.totalSeconds % 60;
         const timeStr = `${mins}分${secs < 10 ? '0' : ''}${secs}秒 達成`;

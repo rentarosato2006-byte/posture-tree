@@ -482,6 +482,14 @@
 
         <div class="stats-badge">
             <div class="stat-item">
+                <span class="stat-label">トータルスコア</span>
+                <span class="stat-value" id="statTotalExp" style="color:#d97706;">0 pt</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">美姿勢キープ率</span>
+                <span class="stat-value" id="statKeepRate">100%</span>
+            </div>
+            <div class="stat-item">
                 <span class="stat-label">美姿勢時間</span>
                 <span class="stat-value" id="statGoodTime">00:00</span>
             </div>
@@ -582,10 +590,13 @@
 
                 <div class="setting-item">
                     <span>成長・レベルアップ効果音</span>
-                    <label class="toggle-switch">
-                        <input type="checkbox" id="toggleSound" checked>
-                        <span class="slider"></span>
-                    </label>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button id="btnTestSound" style="font-size:0.75rem; padding:3px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; cursor:pointer;" title="クリックして効果音をテスト再生します">🔊 テスト</button>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="toggleSound" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
                 </div>
             </div>
         </aside>
@@ -616,11 +627,14 @@
             const cameraStatusText = document.getElementById('cameraStatusText');
             const statGoodTime = document.getElementById('statGoodTime');
             const statLevel = document.getElementById('statLevel');
+            const statTotalExp = document.getElementById('statTotalExp');
+            const statKeepRate = document.getElementById('statKeepRate');
             const toast = document.getElementById('toast');
 
             const btnPip = document.getElementById('btnPip');
             const btnMiniWindow = document.getElementById('btnMiniWindow');
             const btnCalibrate = document.getElementById('btnCalibrate');
+            const btnTestSound = document.getElementById('btnTestSound');
             const toggleBlur = document.getElementById('toggleBlur');
             const selectSensitivity = document.getElementById('selectSensitivity');
             const toggleSound = document.getElementById('toggleSound');
@@ -632,6 +646,14 @@
 
             let lastTime = performance.now();
             let goodToneTimer = 0;
+            let previousState = 'paused';
+
+            // ユーザーの画面クリックやキー操作でブラウザのAudio制限を即解除
+            const unlockAudio = () => {
+                sound.init();
+            };
+            window.addEventListener('click', unlockAudio, { once: true });
+            window.addEventListener('keydown', unlockAudio, { once: true });
 
             function showToast(msg) {
                 toast.textContent = msg;
@@ -728,17 +750,31 @@
                 tree.addProgress(delta);
                 tree.draw();
 
+                // 状態変化時の効果音トリガー
+                if (tree.state !== previousState) {
+                    if (tree.state === 'growing') {
+                        // 姿勢改善時：澄んだチャイム音
+                        sound.playGoodTone();
+                    } else if (tree.state === 'withering' && previousState === 'growing') {
+                        // 姿勢悪化時：ソフトな警告音
+                        sound.playWitherTone();
+                    }
+                    previousState = tree.state;
+                }
+
                 // 統計情報更新
                 const prog = tree.getCurrentProgress();
                 const m = Math.floor(prog.totalSeconds / 60);
                 const s = prog.totalSeconds % 60;
                 statGoodTime.textContent = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
                 statLevel.textContent = `Lv.${prog.level}`;
+                statTotalExp.textContent = `${prog.totalExp.toLocaleString()} pt`;
+                statKeepRate.textContent = `${prog.keepRate}%`;
 
-                // 姿勢が良いときの優しい音（定期的にポロンと鳴る）
+                // 姿勢が良いときの定期的な優しい音 (25秒ごと)
                 if (tree.state === 'growing') {
                     goodToneTimer += delta;
-                    if (goodToneTimer > 15) { // 15秒ごとに心地よい通知
+                    if (goodToneTimer > 25) {
                         sound.playGoodTone();
                         goodToneTimer = 0;
                     }
@@ -813,9 +849,21 @@
                 }
             });
 
-            // サウンドトグル
+            // サウンドトグル & テスト再生
             toggleSound.addEventListener('change', (e) => {
                 sound.enabled = e.target.checked;
+                if (e.target.checked) {
+                    sound.init();
+                    sound.playGoodTone();
+                }
+            });
+
+            btnTestSound.addEventListener('click', () => {
+                sound.init();
+                sound.enabled = true;
+                toggleSound.checked = true;
+                sound.playGoodTone();
+                showToast("🔊 効果音をテスト再生しました！");
             });
 
             // 最前面Picture-in-Picture (PiP) モードの実装
