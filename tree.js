@@ -5,6 +5,9 @@ class PostureTree {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         
+        // 表示モード: 'tree' (木を育成) | 'score_only' (スコアのみ表示・木は非表示)
+        this.displayMode = 'tree';
+
         // 育成状態
         this.growthPoints = 0;         // 累積成長ポイント (秒単位相当)
         this.level = 1;
@@ -22,13 +25,12 @@ class PostureTree {
         // アニメーション用
         this.windTime = 0;
         this.particles = [];
-        this.droplets = [];            // しぼんでいる時の水滴/涙エフェクト
+        this.droplets = [];
         this.leaves = [];
         this.flowers = [];
         this.fruits = [];
         this.initializedTree = false;
 
-        // レベル閾値 (秒数目安)
         this.levelThresholds = [
             { level: 1, name: "小さな双葉", maxPoints: 30, color: "#88d49e" },
             { level: 2, name: "若木の芽吹き", maxPoints: 90, color: "#2e7d32" },
@@ -103,22 +105,18 @@ class PostureTree {
         this.initializedTree = true;
     }
 
-    // 進行処理
     addProgress(deltaSeconds) {
         if (this.state === 'growing') {
-            // 美姿勢: 成長中
             this.growthPoints += deltaSeconds;
             this.totalGoodSeconds += deltaSeconds;
             this.totalTrackedSeconds += deltaSeconds;
-
-            // トータルスコアEXPの蓄積 (スコアに応じた毎秒加算)
             this.totalScoreExp += (this.postureScore * 0.25) * deltaSeconds;
 
             this.witherFactor = Math.max(0, this.witherFactor - deltaSeconds * 0.45);
             this.updateLevel();
 
-            // キラキラ光の粒子
-            if (Math.random() < 0.45) {
+            // 木モードの時のみパーティクル生成
+            if (this.displayMode === 'tree' && Math.random() < 0.45) {
                 const cx = this.canvas.width / 2 + (Math.random() - 0.5) * 200;
                 const cy = this.canvas.height / 2 + (Math.random() - 0.5) * 180;
                 this.particles.push({
@@ -132,13 +130,12 @@ class PostureTree {
                 });
             }
         } else if (this.state === 'withering') {
-            // 人がいるが姿勢が悪い: しぼむ
             this.totalTrackedSeconds += deltaSeconds;
             this.witherFactor = Math.min(1.0, this.witherFactor + deltaSeconds * 0.25);
             this.growthPoints = Math.max(0, this.growthPoints - deltaSeconds * 0.5);
             this.updateLevel();
 
-            if (Math.random() < 0.15) {
+            if (this.displayMode === 'tree' && Math.random() < 0.15) {
                 this.droplets.push({
                     x: this.canvas.width / 2 + (Math.random() - 0.5) * 140,
                     y: this.canvas.height / 2 - 30 + Math.random() * 80,
@@ -147,8 +144,6 @@ class PostureTree {
                     size: 2.5 + Math.random() * 2
                 });
             }
-        } else if (this.state === 'paused') {
-            // 離席中: 時間やポイントの増減なし
         }
     }
 
@@ -175,7 +170,6 @@ class PostureTree {
         const nextPoints = this.levelThresholds[currentIdx].maxPoints;
         const progress = Math.min(1, Math.max(0, (this.growthPoints - prevPoints) / (nextPoints - prevPoints)));
         
-        // 美姿勢キープ率 (%)
         const keepRate = this.totalTrackedSeconds > 0
             ? Math.round((this.totalGoodSeconds / this.totalTrackedSeconds) * 100)
             : 100;
@@ -194,6 +188,15 @@ class PostureTree {
         const w = this.canvas.width;
         const h = this.canvas.height;
         const ctx = this.ctx;
+        const progressInfo = this.getCurrentProgress();
+
+        // ★「スコアのみ表示モード」の処理 (木やアニメーションは一切描画しない)
+        if (this.displayMode === 'score_only') {
+            this.drawScoreOnlyMode(ctx, w, h, progressInfo);
+            return;
+        }
+
+        // --- 以下、通常の「木の育成モード」描画 ---
         this.windTime += (this.state === 'growing' ? 0.03 : 0.015);
 
         // 背景
@@ -241,7 +244,6 @@ class PostureTree {
         ctx.ellipse(w / 2, h - 10, w * 0.55, 45, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        const progressInfo = this.getCurrentProgress();
         const overallGrowth = Math.min(1.0, (this.level - 1) / 4 + (progressInfo.progress * 0.25));
         
         ctx.save();
@@ -249,7 +251,6 @@ class PostureTree {
         const baseY = h - 35;
         ctx.translate(baseX, baseY);
 
-        // しぼみの変形
         const shrinkY = 1.0 - (this.witherFactor * 0.35);
         const shrinkX = 1.0 - (this.witherFactor * 0.20);
         ctx.scale(shrinkX, shrinkY);
@@ -264,8 +265,113 @@ class PostureTree {
         this.updateAndDrawParticles(ctx);
         this.updateAndDrawDroplets(ctx);
 
-        // オーバーレイHUD (トータルスコア情報を含む)
         this.drawOverlayInfo(ctx, w, h, progressInfo);
+    }
+
+    // ★ スコアのみ表示モード（シンプル・ミニマルメーター）
+    drawScoreOnlyMode(ctx, w, h, progressInfo) {
+        // 洗練されたダークスレート背景
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#0f172a');
+        bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // 中央の円形スコアメーター
+        const cx = w / 2;
+        const cy = h / 2 - 25;
+        const radius = Math.min(w, h) * 0.26;
+
+        // メーターの背景円
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.stroke();
+
+        // メーターの進捗円弧
+        const scorePercent = this.state === 'paused' ? 0 : Math.min(1, Math.max(0, this.postureScore / 100));
+        let meterColor = '#10b981'; // 緑
+        if (this.state === 'withering') {
+            meterColor = '#f43f5e'; // 赤
+        } else if (this.state === 'paused') {
+            meterColor = '#eab308'; // 黄
+        }
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * scorePercent));
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = meterColor;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+
+        // 中央スコア数値
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (this.state === 'paused') {
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 36px "Outfit", sans-serif';
+            ctx.fillText('PAUSE', cx, cy - 8);
+            ctx.font = '14px sans-serif';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.fillText('離席中', cx, cy + 24);
+        } else {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 52px "Outfit", sans-serif';
+            ctx.fillText(Math.round(this.postureScore), cx, cy - 8);
+
+            ctx.font = 'bold 14px sans-serif';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.fillText('美姿勢スコア', cx, cy + 26);
+        }
+        ctx.restore();
+
+        // ステータスバッジ
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 15px sans-serif';
+        if (this.state === 'growing') {
+            ctx.fillStyle = '#4ade80';
+            ctx.fillText('✨ 美姿勢キープ中（良好）', cx, cy + radius + 32);
+        } else if (this.state === 'withering') {
+            ctx.fillStyle = '#fb7185';
+            ctx.fillText('💧 姿勢が崩れています・背筋をピン！', cx, cy + radius + 32);
+        } else {
+            ctx.fillStyle = '#fde047';
+            ctx.fillText('☕ 席に戻ると自動で計測を再開します', cx, cy + radius + 32);
+        }
+        ctx.restore();
+
+        // 下部：統計情報カード（3カラム）
+        const footerY = h - 70;
+        const cardW = (w - 48) / 3;
+
+        const stats = [
+            { label: "トータルスコア", val: `${progressInfo.totalExp.toLocaleString()} pt`, col: "#fde047" },
+            { label: "美姿勢率", val: `${progressInfo.keepRate}%`, col: "#4ade80" },
+            { label: "美姿勢時間", val: `${Math.floor(progressInfo.totalSeconds / 60)}分${progressInfo.totalSeconds % 60}秒`, col: "#38bdf8" }
+        ];
+
+        stats.forEach((s, i) => {
+            const x = 24 + i * (cardW + 8);
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+            this.roundRect(ctx, x, footerY, cardW - 8, 54, 8);
+            ctx.fill();
+
+            ctx.textAlign = 'center';
+            ctx.font = '11px sans-serif';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.fillText(s.label, x + (cardW - 8) / 2, footerY + 20);
+
+            ctx.font = 'bold 15px "Outfit", sans-serif';
+            ctx.fillStyle = s.col;
+            ctx.fillText(s.val, x + (cardW - 8) / 2, footerY + 42);
+            ctx.restore();
+        });
     }
 
     drawSprout(ctx, growth) {
@@ -454,12 +560,10 @@ class PostureTree {
     drawOverlayInfo(ctx, w, h, progressInfo) {
         ctx.save();
 
-        // 上部ステータスバナー (少し広げてトータルスコアEXPも併記)
         ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
         this.roundRect(ctx, 12, 10, w - 24, 42, 10);
         ctx.fill();
 
-        // 状態アイコン & テキスト
         ctx.font = 'bold 13px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
         if (this.state === 'growing') {
             ctx.fillStyle = '#4ade80';
@@ -472,7 +576,6 @@ class PostureTree {
             ctx.fillText('☕ 離席中 (一時中断) 席に戻ると再開します', 22, 28);
         }
 
-        // サブテキスト（現在のスコア）
         ctx.font = '11px sans-serif';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         if (this.state === 'paused') {
@@ -481,7 +584,6 @@ class PostureTree {
             ctx.fillText(`リアルタイム姿勢: ${Math.round(this.postureScore)}点`, 22, 44);
         }
 
-        // 右上：トータルスコア (EXP) と キープ率
         ctx.textAlign = 'right';
         ctx.fillStyle = '#fde047';
         ctx.font = 'bold 13px "Outfit", sans-serif';
@@ -491,7 +593,6 @@ class PostureTree {
         ctx.font = '11px sans-serif';
         ctx.fillText(`美姿勢率: ${progressInfo.keepRate}%`, w - 24, 44);
 
-        // 下部プログレスバー
         const barY = h - 22;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
         this.roundRect(ctx, 16, barY, w - 32, 8, 4);

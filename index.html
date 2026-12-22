@@ -516,6 +516,16 @@
                     <span>🗗 ミニ窓</span>
                 </button>
             </div>
+
+            <!-- 表示モード切替タブ -->
+            <div style="display:flex; gap:8px; margin-top:14px; width:100%; max-width:540px;">
+                <button class="btn btn-secondary" id="modeTree" style="flex:1; border-color:var(--primary); background:#dcfce7; color:#15803d; font-size:0.88rem; padding:8px;">
+                    <span>🌳 木の育成モード</span>
+                </button>
+                <button class="btn btn-secondary" id="modeScoreOnly" style="flex:1; font-size:0.88rem; padding:8px;">
+                    <span>📊 スコアのみ（静止）</span>
+                </button>
+            </div>
             <p class="pip-tip">
                 💡 <strong>最前面小窓 (PiP)</strong> を押すと、Wordやブラウザ、エディタで作業中も画面の隅に常に木が表示され、姿勢が崩れるとすぐ気づけます！
             </p>
@@ -635,6 +645,8 @@
             const btnMiniWindow = document.getElementById('btnMiniWindow');
             const btnCalibrate = document.getElementById('btnCalibrate');
             const btnTestSound = document.getElementById('btnTestSound');
+            const modeTree = document.getElementById('modeTree');
+            const modeScoreOnly = document.getElementById('modeScoreOnly');
             const toggleBlur = document.getElementById('toggleBlur');
             const selectSensitivity = document.getElementById('selectSensitivity');
             const toggleSound = document.getElementById('toggleSound');
@@ -847,6 +859,31 @@
                 } else {
                     cameraVideo.classList.remove('camera-blur');
                 }
+            });
+
+            // 表示モード切替 (木の育成 vs スコアのみ)
+            modeTree.addEventListener('click', () => {
+                tree.displayMode = 'tree';
+                modeTree.style.borderColor = 'var(--primary)';
+                modeTree.style.background = '#dcfce7';
+                modeTree.style.color = '#15803d';
+
+                modeScoreOnly.style.borderColor = '#cbd5e1';
+                modeScoreOnly.style.background = 'rgba(255, 255, 255, 0.9)';
+                modeScoreOnly.style.color = 'var(--text-main)';
+                showToast("🌳 木の育成モードに切り替えました");
+            });
+
+            modeScoreOnly.addEventListener('click', () => {
+                tree.displayMode = 'score_only';
+                modeScoreOnly.style.borderColor = 'var(--primary)';
+                modeScoreOnly.style.background = '#dcfce7';
+                modeScoreOnly.style.color = '#15803d';
+
+                modeTree.style.borderColor = '#cbd5e1';
+                modeTree.style.background = 'rgba(255, 255, 255, 0.9)';
+                modeTree.style.color = 'var(--text-main)';
+                showToast("📊 スコアのみ表示（木の変化なし）に切り替えました");
             });
 
             // サウンドトグル & テスト再生
