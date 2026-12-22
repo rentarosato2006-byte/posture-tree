@@ -1,0 +1,13 @@
+@echo off
+chcp 65001 > nul
+title Posture Tree - 美姿勢で育つ木
+cd /d "%~dp0"
+
+echo ====================================================
+echo  🌳 Posture Tree を起動しています...
+echo  カメラと木のアニメーションサーバーを立ち上げます。
+echo ====================================================
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0server.ps1"
+
+pause

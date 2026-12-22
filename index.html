@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Posture Tree - 美姿勢で育つ木</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- MediaPipe Pose -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    
+    <style>
+        :root {
+            --bg-gradient: linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 50%, #fdf4ff 100%);
+            --card-bg: rgba(255, 255, 255, 0.82);
+            --card-border: rgba(255, 255, 255, 0.9);
+            --primary: #16a34a;
+            --primary-hover: #15803d;
+            --primary-light: #dcfce7;
+            --text-main: #1e293b;
+            --text-sub: #64748b;
+            --accent: #f59e0b;
+            --shadow: 0 10px 30px -5px rgba(22, 163, 74, 0.12), 0 4px 10px -2px rgba(0, 0, 0, 0.05);
+            --radius: 20px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'M PLUS Rounded 1c', 'Outfit', sans-serif;
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            color: var(--text-main);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        header {
+            width: 100%;
+            max-width: 1100px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding: 10px 15px;
+        }
+
+        .logo-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo-icon {
+            font-size: 2.2rem;
+            filter: drop-shadow(0 2px 6px rgba(22, 163, 74, 0.3));
+            animation: gentle-sway 4s ease-in-out infinite;
+        }
+
+        @keyframes gentle-sway {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(4deg); }
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            font-weight: 800;
+            background: linear-gradient(120deg, #15803d, #0369a1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .tagline {
+            font-size: 0.85rem;
+            color: var(--text-sub);
+            font-weight: 500;
+        }
+
+        .stats-badge {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: var(--card-bg);
+            padding: 8px 18px;
+            border-radius: 999px;
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--card-border);
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .stat-label {
+            font-size: 0.72rem;
+            color: var(--text-sub);
+        }
+
+        .stat-value {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--primary);
+            font-family: 'Outfit', sans-serif;
+        }
+
+        /* メインコンテンツレイアウト */
+        .container {
+            width: 100%;
+            max-width: 1100px;
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            gap: 24px;
+        }
+
+        @media (max-width: 880px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 木の育成エリア */
+        .tree-panel {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            padding: 24px;
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+
+        .tree-canvas-wrapper {
+            width: 100%;
+            max-width: 540px;
+            position: relative;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            aspect-ratio: 4 / 3.4;
+            background: #e2e8f0;
+        }
+
+        #treeCanvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* 作業中用 最前面小窓(PiP)ボタン */
+        .pip-action-bar {
+            width: 100%;
+            max-width: 540px;
+            display: flex;
+            gap: 12px;
+            margin-top: 18px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 18px;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            font-family: inherit;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(34, 197, 94, 0.35);
+            flex: 2;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(34, 197, 94, 0.45);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.9);
+            color: var(--text-main);
+            border: 1px solid #cbd5e1;
+            flex: 1;
+        }
+
+        .btn-secondary:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+            transform: translateY(-1px);
+        }
+
+        .pip-tip {
+            font-size: 0.8rem;
+            color: var(--text-sub);
+            margin-top: 8px;
+            text-align: center;
+            line-height: 1.4;
+        }
+
+        /* 右側：カメラ・姿勢コントロール */
+        .controls-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .control-card {
+            background: var(--card-bg);
+            border-radius: var(--radius);
+            padding: 18px;
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+        }
+
+        .card-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        /* カメラプレビュー */
+        .camera-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #0f172a;
+        }
+
+        #cameraVideo {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* 鏡反転 */
+            transition: filter 0.3s;
+        }
+
+        #poseCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            pointer-events: none;
+        }
+
+        .camera-blur {
+            filter: blur(14px);
+        }
+
+        .camera-overlay-badge {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.65);
+            color: #fff;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #22c55e;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.85); }
+        }
+
+        /* 姿勢スコアバー */
+        .score-display {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .score-num {
+            font-size: 1.8rem;
+            font-weight: 800;
+            font-family: 'Outfit', sans-serif;
+            color: var(--primary);
+        }
+
+        .progress-bar-container {
+            width: 100%;
+            height: 10px;
+            background: #e2e8f0;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-bottom: 12px;
+        }
+
+        .progress-fill {
+            height: 100%;
+            width: 80%;
+            background: linear-gradient(90deg, #f59e0b, #22c55e);
+            border-radius: 5px;
+            transition: width 0.3s ease;
+        }
+
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: var(--text-sub);
+            padding: 5px 0;
+            border-bottom: 1px dashed #e2e8f0;
+        }
+
+        .metric-row:last-child {
+            border-bottom: none;
+        }
+
+        .metric-status {
+            font-weight: 700;
+            color: var(--text-main);
+        }
+
+        .calibrate-btn {
+            width: 100%;
+            margin-top: 12px;
+            background: #0284c7;
+            color: #fff;
+            padding: 10px;
+            border-radius: 10px;
+            font-weight: 700;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .calibrate-btn:hover {
+            background: #0369a1;
+            transform: translateY(-1px);
+        }
+
+        /* 各種スイッチ・設定 */
+        .setting-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+            font-size: 0.85rem;
+        }
+
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #cbd5e1;
+            transition: .3s;
+            border-radius: 24px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider {
+            background-color: var(--primary);
+        }
+
+        input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        select {
+            padding: 5px 10px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            font-family: inherit;
+            font-size: 0.85rem;
+            color: var(--text-main);
+            outline: none;
+        }
+
+        /* 隠し要素 (PiP用ビデオストリーム) */
+        #pipVideo {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0.01;
+            pointer-events: none;
+        }
+
+        /* トースト通知 */
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: rgba(15, 23, 42, 0.9);
+            color: #fff;
+            padding: 12px 24px;
+            border-radius: 999px;
+            font-size: 0.9rem;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            transition: transform 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+            z-index: 1000;
+            pointer-events: none;
+        }
+
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo-group">
+            <div class="logo-icon">🌳</div>
+            <div>
+                <h1>Posture Tree</h1>
+                <div class="tagline">姿勢が良い間だけ木がすくすく育つ・美姿勢タイマー</div>
+            </div>
+        </div>
+
+        <div class="stats-badge">
+            <div class="stat-item">
+                <span class="stat-label">美姿勢時間</span>
+                <span class="stat-value" id="statGoodTime">00:00</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">現在のレベル</span>
+                <span class="stat-value" id="statLevel">Lv.1</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- 木の育成パネル -->
+        <main class="tree-panel">
+            <div class="tree-canvas-wrapper">
+                <canvas id="treeCanvas" width="600" height="500"></canvas>
+            </div>
+
+            <!-- 最前面で小さく表示するアクションバー -->
+            <div class="pip-action-bar">
+                <button class="btn btn-primary" id="btnPip">
+                    <span>📌 作業用の最前面小窓 (PiP) で開く</span>
+                </button>
+                <button class="btn btn-secondary" id="btnMiniWindow" title="独立したコンパクトウィンドウで開きます">
+                    <span>🗗 ミニ窓</span>
+                </button>
+            </div>
+            <p class="pip-tip">
+                💡 <strong>最前面小窓 (PiP)</strong> を押すと、Wordやブラウザ、エディタで作業中も画面の隅に常に木が表示され、姿勢が崩れるとすぐ気づけます！
+            </p>
+        </main>
+
+        <!-- コントロール・カメラパネル -->
+        <aside class="controls-panel">
+            <!-- 姿勢スコアカード -->
+            <div class="control-card">
+                <div class="card-title">
+                    <span>🧘 リアルタイム美姿勢スコア</span>
+                    <span id="postureTag" style="font-size:0.8rem; color:#16a34a; font-weight:700;">判定中</span>
+                </div>
+                <div class="score-display">
+                    <span class="score-num" id="scoreNum">--</span>
+                    <span style="font-size:0.85rem; color:var(--text-sub);">基準: 70点以上で成長</span>
+                </div>
+                <div class="progress-bar-container">
+                    <div class="progress-fill" id="scoreFill"></div>
+                </div>
+
+                <div class="metric-row">
+                    <span>背筋・頭の高さ (猫背)</span>
+                    <span class="metric-status" id="metricHead">--</span>
+                </div>
+                <div class="metric-row">
+                    <span>顔の前方突き出し (ストレートネック)</span>
+                    <span class="metric-status" id="metricLean">--</span>
+                </div>
+                <div class="metric-row">
+                    <span>首・肩の傾き (左右バランス)</span>
+                    <span class="metric-status" id="metricTilt">--</span>
+                </div>
+
+                <button class="calibrate-btn" id="btnCalibrate">
+                    <span>🎯 今の良い姿勢を記憶する</span>
+                </button>
+            </div>
+
+            <!-- カメラ映像カード -->
+            <div class="control-card">
+                <div class="card-title">
+                    <span>📷 カメラ認識</span>
+                    <span style="font-size: 0.75rem; color: var(--text-sub);">※映像はPC内でのみ処理</span>
+                </div>
+
+                <div class="camera-container">
+                    <video id="cameraVideo" playsinline autoplay muted></video>
+                    <canvas id="poseCanvas"></canvas>
+                    <div class="camera-overlay-badge">
+                        <span class="status-dot"></span>
+                        <span id="cameraStatusText">カメラ起動中...</span>
+                    </div>
+                </div>
+
+                <div class="setting-item">
+                    <span>プライバシー保護 (カメラをぼかす)</span>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="toggleBlur">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div class="setting-item">
+                    <span>判定の厳しさ</span>
+                    <select id="selectSensitivity">
+                        <option value="gentle">やさしめ (のんびり)</option>
+                        <option value="normal" selected>ふつう (標準)</option>
+                        <option value="strict">ストイック (厳格)</option>
+                    </select>
+                </div>
+
+                <div class="setting-item">
+                    <span>成長・レベルアップ効果音</span>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="toggleSound" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 最前面Picture-in-Picture用の仮想ビデオ要素 -->
+    <video id="pipVideo" playsinline autoplay muted></video>
+
+    <!-- 通知トースト -->
+    <div class="toast" id="toast"></div>
+
+    <script src="tree.js"></script>
+    <script src="posture.js"></script>
+    <script>
+        // メインアプリケーションロジック
+        document.addEventListener('DOMContentLoaded', async () => {
+            const treeCanvas = document.getElementById('treeCanvas');
+            const cameraVideo = document.getElementById('cameraVideo');
+            const poseCanvas = document.getElementById('poseCanvas');
+            const pipVideo = document.getElementById('pipVideo');
+
+            const scoreNum = document.getElementById('scoreNum');
+            const scoreFill = document.getElementById('scoreFill');
+            const postureTag = document.getElementById('postureTag');
+            const metricHead = document.getElementById('metricHead');
+            const metricLean = document.getElementById('metricLean');
+            const metricTilt = document.getElementById('metricTilt');
+            const cameraStatusText = document.getElementById('cameraStatusText');
+            const statGoodTime = document.getElementById('statGoodTime');
+            const statLevel = document.getElementById('statLevel');
+            const toast = document.getElementById('toast');
+
+            const btnPip = document.getElementById('btnPip');
+            const btnMiniWindow = document.getElementById('btnMiniWindow');
+            const btnCalibrate = document.getElementById('btnCalibrate');
+            const toggleBlur = document.getElementById('toggleBlur');
+            const selectSensitivity = document.getElementById('selectSensitivity');
+            const toggleSound = document.getElementById('toggleSound');
+
+            // インスタンス化
+            const tree = new PostureTree(treeCanvas);
+            const posture = new PostureEngine();
+            const sound = new SoundFX();
+
+            let lastTime = performance.now();
+            let goodToneTimer = 0;
+
+            function showToast(msg) {
+                toast.textContent = msg;
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 2800);
+            }
+
+            // レベルアップコールバック
+            window.onTreeLevelUp = (lvl, name) => {
+                showToast(`🎉 レベルアップ！【Lv.${lvl} ${name}】に成長しました！`);
+                sound.playLevelUp();
+            };
+
+            // 骨格描画用コンテキスト
+            const poseCtx = poseCanvas.getContext('2d');
+
+            function resizePoseCanvas() {
+                if (cameraVideo.videoWidth) {
+                    poseCanvas.width = cameraVideo.videoWidth;
+                    poseCanvas.height = cameraVideo.videoHeight;
+                }
+            }
+
+            // カメラとMediaPipeの初期化
+            try {
+                cameraStatusText.textContent = "AI骨格モデル読込中...";
+                await posture.init(cameraVideo, (results, metrics) => {
+                    cameraStatusText.textContent = "認識中";
+                    resizePoseCanvas();
+
+                    // 骨格オーバーレイ描画
+                    poseCtx.clearRect(0, 0, poseCanvas.width, poseCanvas.height);
+                    if (results.poseLandmarks && !toggleBlur.checked) {
+                        drawPoseSkeleton(poseCtx, results.poseLandmarks, poseCanvas.width, poseCanvas.height, metrics.isGoodPosture);
+                    }
+
+                    // 木の状態を更新
+                    tree.state = metrics.state;
+                    tree.postureScore = metrics.score;
+
+                    // UI更新
+                    if (metrics.state === 'paused') {
+                        scoreNum.textContent = "--";
+                        scoreFill.style.width = `0%`;
+                        postureTag.textContent = "☕ 離席中 (一時中断)";
+                        postureTag.style.color = "#eab308";
+                        metricHead.textContent = "離席中";
+                        metricHead.style.color = "#94a3b8";
+                        metricLean.textContent = "離席中";
+                        metricLean.style.color = "#94a3b8";
+                        metricTilt.textContent = "離席中";
+                        metricTilt.style.color = "#94a3b8";
+                    } else {
+                        scoreNum.textContent = metrics.score;
+                        scoreFill.style.width = `${Math.min(100, metrics.score)}%`;
+
+                        if (metrics.state === 'growing') {
+                            scoreFill.style.background = 'linear-gradient(90deg, #4ade80, #16a34a)';
+                            postureTag.textContent = "良好 ✨ 成長中";
+                            postureTag.style.color = "#16a34a";
+                        } else {
+                            scoreFill.style.background = 'linear-gradient(90deg, #f87171, #e11d48)';
+                            postureTag.textContent = "💧 木がしぼみ中… 背筋をピン！";
+                            postureTag.style.color = "#e11d48";
+                        }
+
+                        metricHead.textContent = metrics.headDropScore >= 75 ? "良好 ◎" : "頭が沈んでいます";
+                        metricHead.style.color = metrics.headDropScore >= 75 ? "#16a34a" : "#dc2626";
+
+                        metricLean.textContent = metrics.leanForwardScore >= 75 ? "良好 ◎" : "顔が前に出ています";
+                        metricLean.style.color = metrics.leanForwardScore >= 75 ? "#16a34a" : "#dc2626";
+
+                        metricTilt.textContent = metrics.tiltScore >= 75 ? "良好 ◎" : "傾いています";
+                        metricTilt.style.color = metrics.tiltScore >= 75 ? "#16a34a" : "#dc2626";
+                    }
+                });
+                showToast("カメラとAI骨格認識の準備が完了しました！");
+            } catch (e) {
+                console.error("Init Error:", e);
+                cameraStatusText.textContent = "カメラ起動エラー";
+                if (window.location.protocol === 'file:') {
+                    showToast("⚠️ デスクトップの「PostureTreeの起動」ショートカットから開いてください。");
+                } else {
+                    showToast("カメラの起動に失敗しました。ブラウザのカメラ許可をご確認ください。");
+                }
+            }
+
+            // メイン描画・更新ループ
+            function loop(currentTime) {
+                const delta = (currentTime - lastTime) / 1000;
+                lastTime = currentTime;
+
+                // 木の進行
+                tree.addProgress(delta);
+                tree.draw();
+
+                // 統計情報更新
+                const prog = tree.getCurrentProgress();
+                const m = Math.floor(prog.totalSeconds / 60);
+                const s = prog.totalSeconds % 60;
+                statGoodTime.textContent = `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+                statLevel.textContent = `Lv.${prog.level}`;
+
+                // 姿勢が良いときの優しい音（定期的にポロンと鳴る）
+                if (tree.state === 'growing') {
+                    goodToneTimer += delta;
+                    if (goodToneTimer > 15) { // 15秒ごとに心地よい通知
+                        sound.playGoodTone();
+                        goodToneTimer = 0;
+                    }
+                } else {
+                    goodToneTimer = 0;
+                }
+
+                requestAnimationFrame(loop);
+            }
+            requestAnimationFrame(loop);
+
+            // 骨格描画関数
+            function drawPoseSkeleton(ctx, landmarks, w, h, isGood) {
+                const color = isGood ? '#22c55e' : '#f59e0b';
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 3;
+                ctx.fillStyle = color;
+
+                // 重要ポイント: 鼻(0), 目(2,5), 耳(7,8), 肩(11,12)
+                const pts = [0, 2, 5, 7, 8, 11, 12];
+                pts.forEach(idx => {
+                    const lm = landmarks[idx];
+                    if (lm) {
+                        ctx.beginPath();
+                        ctx.arc(lm.x * w, lm.y * h, 4, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                });
+
+                // 肩のライン
+                if (landmarks[11] && landmarks[12]) {
+                    ctx.beginPath();
+                    ctx.moveTo(landmarks[11].x * w, landmarks[11].y * h);
+                    ctx.lineTo(landmarks[12].x * w, landmarks[12].y * h);
+                    ctx.stroke();
+                }
+
+                // 頭と首のライン
+                if (landmarks[0] && landmarks[11] && landmarks[12]) {
+                    const midShoulderX = (landmarks[11].x + landmarks[12].x) / 2 * w;
+                    const midShoulderY = (landmarks[11].y + landmarks[12].y) / 2 * h;
+                    ctx.beginPath();
+                    ctx.moveTo(landmarks[0].x * w, landmarks[0].y * h);
+                    ctx.lineTo(midShoulderX, midShoulderY);
+                    ctx.stroke();
+                }
+            }
+
+            // キャリブレーションボタン
+            btnCalibrate.addEventListener('click', () => {
+                if (posture.currentMetrics.landmarks) {
+                    posture.calibrate(posture.currentMetrics.landmarks);
+                    showToast("🎯 現在の姿勢を「正しい姿勢」として記憶しました！");
+                    sound.playGoodTone();
+                } else {
+                    showToast("カメラに上半身を映してから再度お試しください");
+                }
+            });
+
+            // 判定感度変更
+            selectSensitivity.addEventListener('change', (e) => {
+                posture.sensitivity = e.target.value;
+                showToast(`判定を「${e.target.options[e.target.selectedIndex].text}」に変更しました`);
+            });
+
+            // ぼかしトグル
+            toggleBlur.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    cameraVideo.classList.add('camera-blur');
+                } else {
+                    cameraVideo.classList.remove('camera-blur');
+                }
+            });
+
+            // サウンドトグル
+            toggleSound.addEventListener('change', (e) => {
+                sound.enabled = e.target.checked;
+            });
+
+            // 最前面Picture-in-Picture (PiP) モードの実装
+            btnPip.addEventListener('click', async () => {
+                try {
+                    sound.init(); // ユーザー操作契機でオーディオコンテキスト解凍
+                    
+                    if (document.pictureInPictureElement) {
+                        await document.exitPictureInPicture();
+                        btnPip.innerHTML = '<span>📌 作業用の最前面小窓 (PiP) で開く</span>';
+                        return;
+                    }
+
+                    // Tree Canvasをリアルタイムストリーム化してVideo要素に接続
+                    if (!pipVideo.srcObject) {
+                        const stream = treeCanvas.captureStream(30); // 30 FPS
+                        pipVideo.srcObject = stream;
+                        await pipVideo.play();
+                    }
+
+                    await pipVideo.requestPictureInPicture();
+                    btnPip.innerHTML = '<span>🔙 最前面小窓 (PiP) を閉じる</span>';
+                    showToast("✨ 最前面小窓 (PiP) を起動しました！他の作業中も画面隅に常駐します。");
+
+                    pipVideo.addEventListener('leavepictureinpicture', () => {
+                        btnPip.innerHTML = '<span>📌 作業用の最前面小窓 (PiP) で開く</span>';
+                    }, { once: true });
+
+                } catch (err) {
+                    console.error("PiP error:", err);
+                    showToast("最前面小窓 (PiP) の起動に失敗しました。ミニ窓ボタンをお試しください。");
+                }
+            });
+
+            // ミニウィンドウ（ポップアップ）機能
+            btnMiniWindow.addEventListener('click', () => {
+                const w = 380;
+                const h = 520;
+                const left = screen.availWidth - w - 20;
+                const top = screen.availHeight - h - 40;
+                window.open(window.location.href, 'PostureTreeMini', `width=${w},height=${h},top=${top},left=${left},toolbar=no,menubar=no,scrollbars=no`);
+            });
+        });
+    </script>
+</body>
+</html>

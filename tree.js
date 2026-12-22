@@ -1,0 +1,534 @@
+// Tree of Posture - Canvas Procedural Tree & Atmosphere Rendering
+
+class PostureTree {
+    constructor(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d');
+        
+        // 育成状態
+        this.growthPoints = 0;         // 累積成長ポイント (秒単位相当)
+        this.level = 1;
+        this.state = 'paused';         // 'growing' | 'withering' | 'paused'
+        this.postureScore = 0;         // 0 - 100
+        
+        // しぼみ（しおれ）パラメータ: 0.0 (元気いっぱい) 〜 1.0 (しぼんだ状態)
+        this.witherFactor = 0.0;
+        
+        // アニメーション用
+        this.windTime = 0;
+        this.particles = [];
+        this.droplets = [];            // しぼんでいる時の水滴/涙エフェクト
+        this.leaves = [];
+        this.flowers = [];
+        this.fruits = [];
+        this.initializedTree = false;
+
+        // レベル閾値 (秒数目安)
+        this.levelThresholds = [
+            { level: 1, name: "小さな双葉", maxPoints: 30, color: "#88d49e" },
+            { level: 2, name: "若木の芽吹き", maxPoints: 90, color: "#2e7d32" },
+            { level: 3, name: "青葉の木", maxPoints: 180, color: "#1b5e20" },
+            { level: 4, name: "花咲く大樹", maxPoints: 300, color: "#e91e63" },
+            { level: 5, name: "黄金の生命樹", maxPoints: 500, color: "#ffb300" }
+        ];
+
+        this.setupBranches();
+    }
+
+    setupBranches() {
+        this.branches = [];
+        const generate = (x, y, length, angle, depth, maxDepth) => {
+            if (depth > maxDepth) return;
+            const x2 = x + Math.cos(angle) * length;
+            const y2 = y + Math.sin(angle) * length;
+
+            this.branches.push({
+                x1: x, y1: y,
+                x2: x2, y2: y2,
+                length: length,
+                angle: angle,
+                depth: depth,
+                thickness: (maxDepth - depth + 1) * 2.2,
+                swayFactor: (depth / maxDepth) * 0.08
+            });
+
+            // 葉や花の位置候補
+            if (depth >= 3) {
+                for (let i = 0; i < 2; i++) {
+                    const t = 0.5 + Math.random() * 0.5;
+                    this.leaves.push({
+                        x: x + (x2 - x) * t,
+                        y: y + (y2 - y) * t,
+                        size: 5 + Math.random() * 6,
+                        angle: angle + (Math.random() - 0.5) * 1.5,
+                        depth: depth,
+                        hue: 100 + Math.random() * 40,
+                        unlockedAtLevel: depth <= 3 ? 2 : (depth <= 4 ? 3 : 4)
+                    });
+                }
+            }
+
+            if (depth >= 4) {
+                this.flowers.push({
+                    x: x2 + (Math.random() - 0.5) * 10,
+                    y: y2 + (Math.random() - 0.5) * 10,
+                    size: 4 + Math.random() * 4,
+                    color: Math.random() > 0.3 ? '#ffb7b2' : '#ffffff',
+                    unlockedAtLevel: 4
+                });
+                this.fruits.push({
+                    x: x2 + (Math.random() - 0.5) * 8,
+                    y: y2 + 5 + Math.random() * 6,
+                    size: 4 + Math.random() * 3,
+                    unlockedAtLevel: 5
+                });
+            }
+
+            const branchCount = depth === 1 ? 2 : (Math.random() > 0.4 ? 2 : 3);
+            const spread = 0.45 + (Math.random() * 0.2);
+            for (let b = 0; b < branchCount; b++) {
+                const subAngle = angle + (b - (branchCount - 1) / 2) * spread + (Math.random() - 0.5) * 0.2;
+                const subLen = length * (0.7 + Math.random() * 0.15);
+                generate(x2, y2, subLen, subAngle, depth + 1, maxDepth);
+            }
+        };
+
+        const trunkBaseX = this.canvas.width / 2;
+        const trunkBaseY = this.canvas.height - 40;
+        generate(trunkBaseX, trunkBaseY, 65, -Math.PI / 2, 1, 5);
+        this.initializedTree = true;
+    }
+
+    // 進行処理
+    addProgress(deltaSeconds) {
+        if (this.state === 'growing') {
+            // 成長中: ポイント加算 & しぼみ回復
+            this.growthPoints += deltaSeconds;
+            this.witherFactor = Math.max(0, this.witherFactor - deltaSeconds * 0.4);
+            this.updateLevel();
+
+            // キラキラ光の粒子
+            if (Math.random() < 0.45) {
+                const cx = this.canvas.width / 2 + (Math.random() - 0.5) * 200;
+                const cy = this.canvas.height / 2 + (Math.random() - 0.5) * 180;
+                this.particles.push({
+                    x: cx,
+                    y: cy,
+                    vx: (Math.random() - 0.5) * 0.8,
+                    vy: -0.6 - Math.random() * 1.2,
+                    alpha: 1,
+                    size: 2 + Math.random() * 3,
+                    color: this.level >= 5 ? '#ffd700' : (this.level >= 4 ? '#ffb7b2' : '#a7f3d0')
+                });
+            }
+        } else if (this.state === 'withering') {
+            // 姿勢が悪い: しぼみ度が上昇 & 成長ポイントが少しずつ減少（しぼむ）
+            this.witherFactor = Math.min(1.0, this.witherFactor + deltaSeconds * 0.25);
+            // 成長ポイントをゆっくり減少（姿勢改善すればすぐ元に戻せる適度な速度: 毎秒 -0.5）
+            this.growthPoints = Math.max(0, this.growthPoints - deltaSeconds * 0.5);
+            this.updateLevel();
+
+            // しょんぼり水滴（涙・しずく）エフェクト
+            if (Math.random() < 0.15) {
+                this.droplets.push({
+                    x: this.canvas.width / 2 + (Math.random() - 0.5) * 140,
+                    y: this.canvas.height / 2 - 30 + Math.random() * 80,
+                    vy: 1.5 + Math.random() * 1.5,
+                    alpha: 0.8,
+                    size: 2.5 + Math.random() * 2
+                });
+            }
+        } else if (this.state === 'paused') {
+            // 人がいない（離席時）: ポイントも減らず、しぼみも進行せず、そのまま一時中断
+        }
+    }
+
+    updateLevel() {
+        for (let i = this.levelThresholds.length - 1; i >= 0; i--) {
+            const thresh = this.levelThresholds[i];
+            const prevThresh = i > 0 ? this.levelThresholds[i - 1].maxPoints : 0;
+            if (this.growthPoints >= prevThresh) {
+                if (this.level !== thresh.level) {
+                    const isLevelUp = thresh.level > this.level;
+                    this.level = thresh.level;
+                    if (isLevelUp && window.onTreeLevelUp) {
+                        window.onTreeLevelUp(this.level, thresh.name);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    getCurrentProgress() {
+        const currentIdx = Math.min(this.level - 1, this.levelThresholds.length - 1);
+        const prevPoints = currentIdx > 0 ? this.levelThresholds[currentIdx - 1].maxPoints : 0;
+        const nextPoints = this.levelThresholds[currentIdx].maxPoints;
+        const progress = Math.min(1, Math.max(0, (this.growthPoints - prevPoints) / (nextPoints - prevPoints)));
+        return {
+            level: this.level,
+            name: this.levelThresholds[currentIdx].name,
+            progress: progress,
+            totalSeconds: Math.floor(this.growthPoints)
+        };
+    }
+
+    draw() {
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        const ctx = this.ctx;
+        this.windTime += (this.state === 'growing' ? 0.03 : 0.015);
+
+        // 背景グラデーション (状態に応じて変化)
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        if (this.state === 'growing') {
+            // 爽やかな青空と日光
+            bgGrad.addColorStop(0, '#dbeafe');
+            bgGrad.addColorStop(0.6, '#eff6ff');
+            bgGrad.addColorStop(1, '#e0f2fe');
+        } else if (this.state === 'withering') {
+            // 姿勢が悪い: 曇り空・しぼんだトーン
+            bgGrad.addColorStop(0, '#e2e8f0');
+            bgGrad.addColorStop(0.6, '#cbd5e1');
+            bgGrad.addColorStop(1, '#94a3b8');
+        } else {
+            // 離席中 (paused): 静かで穏やかな夕暮れ・休憩トーン
+            bgGrad.addColorStop(0, '#fef3c7');
+            bgGrad.addColorStop(0.6, '#fef9c3');
+            bgGrad.addColorStop(1, '#fde68a');
+        }
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // 温かな太陽光・オーラ (成長時のみ)
+        if (this.state === 'growing') {
+            const sunGrad = ctx.createRadialGradient(w / 2, 90, 10, w / 2, 90, 220);
+            sunGrad.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
+            sunGrad.addColorStop(0.6, 'rgba(253, 224, 71, 0.15)');
+            sunGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = sunGrad;
+            ctx.fillRect(0, 0, w, h);
+        }
+
+        // 大地・芝生 (しぼみ度に応じて緑から少しくすむ)
+        const groundGrad = ctx.createLinearGradient(0, h - 50, 0, h);
+        if (this.state === 'growing') {
+            groundGrad.addColorStop(0, '#86efac');
+            groundGrad.addColorStop(1, '#22c55e');
+        } else if (this.state === 'withering') {
+            groundGrad.addColorStop(0, '#a3a3a3');
+            groundGrad.addColorStop(1, '#737373');
+        } else {
+            groundGrad.addColorStop(0, '#a7f3d0');
+            groundGrad.addColorStop(1, '#10b981');
+        }
+        ctx.fillStyle = groundGrad;
+        ctx.beginPath();
+        ctx.ellipse(w / 2, h - 10, w * 0.55, 45, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 木の描画スケール
+        const progressInfo = this.getCurrentProgress();
+        const overallGrowth = Math.min(1.0, (this.level - 1) / 4 + (progressInfo.progress * 0.25));
+        
+        ctx.save();
+        const baseX = w / 2;
+        const baseY = h - 35;
+        ctx.translate(baseX, baseY);
+
+        // ★ しぼみ（萎縮）の変形適用:
+        // 姿勢が悪いと、縦方向にキュッと縮み、左右にも少し垂れ下がる
+        const shrinkY = 1.0 - (this.witherFactor * 0.35); // 最大35%下に縮む
+        const shrinkX = 1.0 - (this.witherFactor * 0.20);
+        ctx.scale(shrinkX, shrinkY);
+
+        if (this.level === 1) {
+            this.drawSprout(ctx, overallGrowth);
+        } else {
+            this.drawFullTree(ctx, overallGrowth);
+        }
+        ctx.restore();
+
+        // パーティクル＆水滴エフェクト
+        this.updateAndDrawParticles(ctx);
+        this.updateAndDrawDroplets(ctx);
+
+        // 状態HUD・オーバーレイ情報
+        this.drawOverlayInfo(ctx, w, h, progressInfo);
+    }
+
+    drawSprout(ctx, growth) {
+        const t = this.windTime;
+        // しぼんでいる時は首をうなだれる（下を向く）
+        const droopAngle = this.witherFactor * 0.5;
+        const sway = Math.sin(t * 1.5) * 0.05 + droopAngle;
+        const h = 25 + growth * 40;
+
+        ctx.rotate(sway);
+
+        // 茎
+        ctx.strokeStyle = this.state === 'withering' ? '#71717a' : '#65a30d';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(5, -h * 0.5, 0, -h);
+        ctx.stroke();
+
+        // 葉のサイズと垂れ下がり
+        const leafSize = 12 + growth * 10;
+        const leafDroop = this.witherFactor * 0.6; // 葉が下に垂れる
+
+        // 左の葉
+        ctx.fillStyle = this.state === 'withering' ? '#a1a1aa' : '#84cc16';
+        ctx.save();
+        ctx.translate(0, -h);
+        ctx.rotate(-0.6 + leafDroop);
+        ctx.beginPath();
+        ctx.ellipse(-leafSize * 0.7, 0, leafSize, leafSize * 0.5, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 右の葉
+        ctx.fillStyle = this.state === 'withering' ? '#71717a' : '#a3e635';
+        ctx.save();
+        ctx.translate(0, -h);
+        ctx.rotate(0.6 + leafDroop);
+        ctx.beginPath();
+        ctx.ellipse(leafSize * 0.7, 0, leafSize, leafSize * 0.5, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    drawFullTree(ctx, overallGrowth) {
+        const treeScale = 0.45 + overallGrowth * 0.55;
+        const maxDepthAllowed = Math.min(5, Math.floor(1 + overallGrowth * 4.5));
+        
+        // 幹と枝
+        for (const b of this.branches) {
+            if (b.depth > maxDepthAllowed) continue;
+            
+            // しぼみによる枝の垂れ下がり
+            const droop = this.witherFactor * (b.depth * 0.06);
+            const sway = Math.sin(this.windTime + b.depth) * b.swayFactor;
+            
+            ctx.save();
+            ctx.strokeStyle = this.state === 'withering' ? '#52525b' : '#78350f';
+            ctx.lineWidth = Math.max(1.8, b.thickness * treeScale);
+            ctx.lineCap = 'round';
+            
+            ctx.beginPath();
+            const rx1 = (b.x1 - this.canvas.width / 2) * treeScale;
+            const ry1 = (b.y1 - (this.canvas.height - 35)) * treeScale;
+            const rx2 = (b.x2 - this.canvas.width / 2) * treeScale + sway * 15;
+            const ry2 = (b.y2 - (this.canvas.height - 35)) * treeScale + (droop * 20);
+
+            ctx.moveTo(rx1, ry1);
+            ctx.lineTo(rx2, ry2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 葉の描画
+        if (this.level >= 2) {
+            for (const leaf of this.leaves) {
+                if (leaf.unlockedAtLevel > this.level) continue;
+                const droop = this.witherFactor * 15; // 葉が下向きに落ち込む
+                const lx = (leaf.x - this.canvas.width / 2) * treeScale;
+                const ly = (leaf.y - (this.canvas.height - 35)) * treeScale + droop;
+                const size = leaf.size * treeScale * (1 - this.witherFactor * 0.25);
+
+                ctx.save();
+                ctx.translate(lx, ly);
+                ctx.rotate(leaf.angle + (this.witherFactor * 0.7)); // 葉が下を向く
+                
+                // 色もしぼみ度に応じてくすむ
+                if (this.state === 'withering') {
+                    ctx.fillStyle = `hsl(${leaf.hue - 40}, 25%, 40%)`;
+                } else {
+                    ctx.fillStyle = `hsl(${leaf.hue}, 68%, 45%)`;
+                }
+
+                ctx.beginPath();
+                ctx.ellipse(0, 0, size * 1.5, size * 0.8, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 花の描画 (Level 4以上)
+        if (this.level >= 4) {
+            for (const flower of this.flowers) {
+                const droop = this.witherFactor * 18;
+                const fx = (flower.x - this.canvas.width / 2) * treeScale;
+                const fy = (flower.y - (this.canvas.height - 35)) * treeScale + droop;
+                const size = flower.size * treeScale * (1 - this.witherFactor * 0.35);
+
+                ctx.save();
+                ctx.translate(fx, fy);
+                ctx.fillStyle = this.state === 'withering' ? '#a8a29e' : flower.color;
+                for (let p = 0; p < 5; p++) {
+                    ctx.rotate((Math.PI * 2) / 5);
+                    ctx.beginPath();
+                    ctx.ellipse(size, 0, size * 0.8, size * 0.5, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.fillStyle = this.state === 'withering' ? '#78716c' : '#fde047';
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 0.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // 果実 (Level 5)
+        if (this.level >= 5) {
+            for (const fruit of this.fruits) {
+                const droop = this.witherFactor * 22;
+                const rx = (fruit.x - this.canvas.width / 2) * treeScale;
+                const ry = (fruit.y - (this.canvas.height - 35)) * treeScale + droop;
+                const size = fruit.size * treeScale * (1 - this.witherFactor * 0.3);
+
+                ctx.save();
+                ctx.translate(rx, ry);
+                if (this.state === 'withering') {
+                    ctx.fillStyle = '#78716c';
+                } else {
+                    const fruitGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, size);
+                    fruitGrad.addColorStop(0, '#fef08a');
+                    fruitGrad.addColorStop(0.7, '#f59e0b');
+                    fruitGrad.addColorStop(1, '#b45309');
+                    ctx.fillStyle = fruitGrad;
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 1.4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+    }
+
+    updateAndDrawParticles(ctx) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= 0.015;
+
+            if (p.alpha <= 0) {
+                this.particles.splice(i, 1);
+                continue;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    // しぼみ時の水滴（涙）アニメーション
+    updateAndDrawDroplets(ctx) {
+        for (let i = this.droplets.length - 1; i >= 0; i--) {
+            const d = this.droplets[i];
+            d.y += d.vy;
+            d.alpha -= 0.01;
+
+            if (d.alpha <= 0 || d.y > this.canvas.height - 40) {
+                this.droplets.splice(i, 1);
+                continue;
+            }
+
+            ctx.save();
+            ctx.globalAlpha = d.alpha;
+            ctx.fillStyle = '#60a5fa';
+            ctx.beginPath();
+            ctx.ellipse(d.x, d.y, d.size * 0.6, d.size, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    drawOverlayInfo(ctx, w, h, progressInfo) {
+        ctx.save();
+
+        // 上部ステータスバナー
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        this.roundRect(ctx, 12, 12, w - 24, 38, 10);
+        ctx.fill();
+
+        // 姿勢状態アイコン & テキスト
+        ctx.font = 'bold 13.5px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+        if (this.state === 'growing') {
+            ctx.fillStyle = '#4ade80';
+            ctx.fillText('✨ 姿勢良好！すくすく成長中', 22, 36);
+        } else if (this.state === 'withering') {
+            ctx.fillStyle = '#fb7185';
+            ctx.fillText('💧 姿勢が崩れ木がしぼみ中… 背筋をピン！', 22, 36);
+        } else {
+            // paused (離席中)
+            ctx.fillStyle = '#fde047';
+            ctx.fillText('☕ 離席中 (一時中断) 席に戻ると再開します', 22, 36);
+        }
+
+        // スコア表示
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '13px "Segoe UI", sans-serif';
+        ctx.textAlign = 'right';
+        if (this.state === 'paused') {
+            ctx.fillText('待機中', w - 24, 36);
+        } else {
+            ctx.fillText(`美姿勢: ${Math.round(this.postureScore)}%`, w - 24, 36);
+        }
+
+        // 下部プログレスバー
+        const barY = h - 22;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+        this.roundRect(ctx, 16, barY, w - 32, 8, 4);
+        ctx.fill();
+
+        // 成長バーの進捗
+        const fillW = (w - 32) * progressInfo.progress;
+        if (this.state === 'growing') {
+            ctx.fillStyle = '#22c55e';
+        } else if (this.state === 'withering') {
+            ctx.fillStyle = '#f43f5e';
+        } else {
+            ctx.fillStyle = '#eab308';
+        }
+        this.roundRect(ctx, 16, barY, fillW, 8, 4);
+        ctx.fill();
+
+        // レベル名
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`Lv.${progressInfo.level} ${progressInfo.name}`, 18, barY - 5);
+
+        // 姿勢維持時間
+        const mins = Math.floor(progressInfo.totalSeconds / 60);
+        const secs = progressInfo.totalSeconds % 60;
+        const timeStr = `${mins}分${secs < 10 ? '0' : ''}${secs}秒 達成`;
+        ctx.textAlign = 'right';
+        ctx.fillText(timeStr, w - 18, barY - 5);
+
+        ctx.restore();
+    }
+
+    roundRect(ctx, x, y, width, height, radius) {
+        if (width < 2 * radius) radius = width / 2;
+        if (height < 2 * radius) radius = height / 2;
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + width, y, x + width, y + height, radius);
+        ctx.arcTo(x + width, y + height, x, y + height, radius);
+        ctx.arcTo(x, y + height, x, y, radius);
+        ctx.arcTo(x, y, x + width, y, radius);
+        ctx.closePath();
+    }
+}
+
+window.PostureTree = PostureTree;
