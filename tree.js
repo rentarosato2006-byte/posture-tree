@@ -35,8 +35,8 @@ class PostureTree {
             { level: 1, name: "小さな双葉", maxPoints: 30, color: "#88d49e" },
             { level: 2, name: "若木の芽吹き", maxPoints: 90, color: "#2e7d32" },
             { level: 3, name: "青葉の木", maxPoints: 180, color: "#1b5e20" },
-            { level: 4, name: "花咲く大樹", maxPoints: 300, color: "#e91e63" },
-            { level: 5, name: "黄金の生命樹", maxPoints: 500, color: "#ffb300" }
+            { level: 4, name: "咲き始めの桜", maxPoints: 300, color: "#f472b6" },
+            { level: 5, name: "満開の桜", maxPoints: 500, color: "#ec4899" }
         ];
 
         this.setupBranches();
@@ -202,9 +202,15 @@ class PostureTree {
         // 背景
         const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
         if (this.state === 'growing') {
-            bgGrad.addColorStop(0, '#dbeafe');
-            bgGrad.addColorStop(0.6, '#eff6ff');
-            bgGrad.addColorStop(1, '#e0f2fe');
+            if (this.level >= 5) {
+                bgGrad.addColorStop(0, '#fce7f3'); // 満開の桜：淡い桜色
+                bgGrad.addColorStop(0.6, '#fdf2f8');
+                bgGrad.addColorStop(1, '#e0f2fe');
+            } else {
+                bgGrad.addColorStop(0, '#dbeafe');
+                bgGrad.addColorStop(0.6, '#eff6ff');
+                bgGrad.addColorStop(1, '#e0f2fe');
+            }
         } else if (this.state === 'withering') {
             bgGrad.addColorStop(0, '#e2e8f0');
             bgGrad.addColorStop(0.6, '#cbd5e1');
@@ -489,26 +495,49 @@ class PostureTree {
         }
 
         if (this.level >= 5) {
+            // 🌸 Lv.5: 果実を撤廃し、満開の桜の花を美しく描画
             for (const fruit of this.fruits) {
-                const droop = this.witherFactor * 22;
+                const droop = this.witherFactor * 18;
                 const rx = (fruit.x - this.canvas.width / 2) * treeScale;
                 const ry = (fruit.y - (this.canvas.height - 35)) * treeScale + droop;
-                const size = fruit.size * treeScale * (1 - this.witherFactor * 0.3);
+                const size = (fruit.size + 3) * treeScale * (1 - this.witherFactor * 0.3);
 
                 ctx.save();
                 ctx.translate(rx, ry);
+
                 if (this.state === 'withering') {
-                    ctx.fillStyle = '#78716c';
+                    // しぼみ時はくすんだ薄茶
+                    ctx.fillStyle = '#a8a29e';
+                    for (let p = 0; p < 5; p++) {
+                        ctx.rotate((Math.PI * 2) / 5);
+                        ctx.beginPath();
+                        ctx.ellipse(size * 0.8, 0, size * 0.8, size * 0.45, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
                 } else {
-                    const fruitGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, size);
-                    fruitGrad.addColorStop(0, '#fef08a');
-                    fruitGrad.addColorStop(0.7, '#f59e0b');
-                    fruitGrad.addColorStop(1, '#b45309');
-                    ctx.fillStyle = fruitGrad;
+                    // 満開の美しい桜の花 (上品なピンクの5弁花と紅色の花芯)
+                    for (let p = 0; p < 5; p++) {
+                        ctx.rotate((Math.PI * 2) / 5);
+                        const pGrad = ctx.createRadialGradient(0, 0, size * 0.2, 0, size * 0.7, size);
+                        pGrad.addColorStop(0, '#fbcfe8');
+                        pGrad.addColorStop(0.6, '#ffb3c6');
+                        pGrad.addColorStop(1, '#ffffff');
+                        ctx.fillStyle = pGrad;
+                        ctx.beginPath();
+                        ctx.ellipse(size * 0.8, 0, size * 0.85, size * 0.5, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    // 花芯 (紅色と黄色)
+                    ctx.fillStyle = '#e11d48';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, size * 0.25, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#fde047';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, size * 0.12, 0, Math.PI * 2);
+                    ctx.fill();
                 }
-                ctx.beginPath();
-                ctx.arc(0, 0, size * 1.4, 0, Math.PI * 2);
-                ctx.fill();
                 ctx.restore();
             }
         }
